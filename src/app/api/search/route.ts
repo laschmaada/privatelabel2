@@ -19,7 +19,7 @@ export async function POST(req: Request) {
                 "Content-Type": "application/json",
             },
             body: JSON.stringify({
-                q: `${searchTerm} manufacturers South Africa .co.za`,
+                q: `${searchTerm} manufacturers South Africa`,
                 num: 10,
                 gl: "za"
             }),
@@ -32,8 +32,8 @@ export async function POST(req: Request) {
         }
 
         const searchData = await serperResponse.json();
-        console.log(">>> [API Search] Serper organic results:", searchData.organic?.length || 0);
         const results = searchData.organic || [];
+        console.log(`>>> [API Search] Serper found ${results.length} organic results for "${searchTerm}".`);
 
         if (results.length === 0) {
             return NextResponse.json({ suppliers: [] });
@@ -43,44 +43,55 @@ export async function POST(req: Request) {
         const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
         const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
 
-        // 3. Use Gemini to parse each relevant search result into a profile
-        const suppliers = [];
+        // 3. Use Gemini to parse all search results at once into profiles
+        const resultsContext = results.map((r: any, i: number) =>
+            `Result #${i+1}:\nTitle: ${r.title}\nSnippet: ${r.snippet}\nLink: ${r.link}`
+        ).join("\n\n");
 
-        for (const result of results) {
-            console.log(`>>> [API Search] Parsing result: ${result.title}`);
+        const prompt = `
+            You are an expert at identifying manufacturing companies in South Africa.
+            Based on the following search results for "${searchTerm}", identify and extract the most relevant manufacturers or suppliers.
 
-            const prompt = `
-        Parse the following raw text into a structured JSON object representing a supplier profile.
-        Raw text: Title: ${result.title}\nSnippet: ${result.snippet}\nLink: ${result.link}
-        
-        The JSON structure should be EXACTLY:
-        {
-          "name": "Supplier Name",
-          "industry": "Industry Type",
-          "location": "City, Province",
-          "description": "Short description",
-          "services": ["Service 1", "Service 2"],
-          "verificationStatus": "Unverified",
-          "website": "URL",
-          "image": "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=400&h=300&fit=crop"
-        }
-        
-        Return ONLY valid JSON.
-      `;
+            SEARCH RESULTS:
+            ${resultsContext}
 
-            try {
-                const geminiResult = await model.generateContent(prompt);
-                const geminiResponse = await geminiResult.response;
-                const text = geminiResponse.text().replace(/```json|```/g, "").trim();
-                const structuredProfile = JSON.parse(text);
-                suppliers.push(structuredProfile);
-            } catch (parseError) {
-                console.error(">>> [API Search] Gemini parsing error for result:", result.title, parseError);
+            Return a JSON object with a "suppliers" key containing an array of supplier profiles.
+            Each profile must have:
+            {
+              "name": "Supplier Name",
+              "industry": "Industry Type",
+              "location": "City, Province",
+              "description": "Short 1-2 sentence description about what they do",
+              "services": ["Service 1", "Service 2"],
+              "verificationStatus": "Unverified",
+              "website": "URL",
+              "image": "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=400&h=300&fit=crop"
             }
-        }
 
-        console.log(`>>> [API Search] Successfully parsed ${suppliers.length} suppliers.`);
-        return NextResponse.json({ suppliers });
+            Guidelines:
+            - Only include actual companies/manufacturers found in the results.
+            - Exclude generic directory sites (like Yellow Pages) unless they are the manufacturer's own site.
+            - If multiple companies are found, include them all (up to 8).
+            - Ensure the JSON is valid.
+
+            Return ONLY valid JSON.
+        `;
+
+        try {
+            const geminiResult = await model.generateContent(prompt);
+            const geminiResponse = await geminiResult.response;
+            const text = geminiResponse.text().replace(/```json|```/g, "").trim();
+
+            const parsed = JSON.parse(text);
+            const suppliers = parsed.suppliers || [];
+
+            console.log(`>>> [API Search] Successfully parsed ${suppliers.length} suppliers via batch processing.`);
+            return NextResponse.json({ suppliers });
+        } catch (parseError) {
+            console.error(">>> [API Search] Gemini parsing or JSON error:", parseError);
+            // Fallback: if Gemini fails, return empty or try to at least return some info
+            return NextResponse.json({ error: "Failed to process search results" }, { status: 500 });
+        }
     } catch (error: any) {
         console.error(">>> [API Search] Fatal Error:", error);
         return NextResponse.json({ error: error.message }, { status: 500 });

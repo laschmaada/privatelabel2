@@ -1,11 +1,12 @@
 import { db } from "../firebase";
-import { collection, query, where, getDocs, addDoc, serverTimestamp } from "firebase/firestore";
+import { collection, addDoc, serverTimestamp } from "firebase/firestore";
 
 export async function searchSuppliers(searchTerm: string) {
     const term = searchTerm.toLowerCase().trim();
     console.log(`>>> [searchService] Searching for: "${term}"`);
 
-    // 1. Check Firestore cache first
+    // 1. Caching disabled as per requirement
+    /*
     const suppliersRef = collection(db, "suppliers");
     const q = query(
         suppliersRef,
@@ -19,9 +20,10 @@ export async function searchSuppliers(searchTerm: string) {
         console.log(`>>> [searchService] Found ${cachedResults.length} cached results in Firestore.`);
         return cachedResults;
     }
+    */
 
     // 2. Trigger real web search via our Internal API (Server-side)
-    console.log(`>>> [searchService] No cache found. Querying /api/search for: "${term}"`);
+    console.log(`>>> [searchService] Querying /api/search for: "${term}"`);
 
     try {
         const response = await fetch("/api/search", {
@@ -46,22 +48,24 @@ export async function searchSuppliers(searchTerm: string) {
             return [];
         }
 
-        // 3. Store in Firestore for future caching
+        // 3. Store in Firestore for future reference (even if we don't use it as cache for now)
+        const suppliersRef = collection(db, "suppliers");
         const newSuppliers = [];
         for (const supplier of fetchedSuppliers) {
             try {
+                // We'll still save them, but we won't check for them at the start of the function
                 const docRef = await addDoc(suppliersRef, {
                     ...supplier,
-                    status: "Unverified",
+                    status: supplier.verificationStatus || "Unverified",
                     createdAt: serverTimestamp(),
                     lastChecked: serverTimestamp(),
                     searchQuery: term
                 });
-                newSuppliers.push({ id: docRef.id, ...supplier, status: "Unverified" });
+                newSuppliers.push({ id: docRef.id, ...supplier });
             } catch (saveError) {
                 console.error(">>> [searchService] Error saving supplier to Firestore:", saveError);
                 // Still include in results even if save fails
-                newSuppliers.push({ id: `temp-${Math.random()}`, ...supplier, status: "Unverified" });
+                newSuppliers.push({ id: `temp-${Math.random()}`, ...supplier });
             }
         }
 
