@@ -103,7 +103,7 @@ export default function DirectoryPage() {
             {loading ? (
                 <div className="flex flex-col items-center justify-center py-24 space-y-4">
                     <Loader2 className="animate-spin text-brand-600" size={48} />
-                    <p className="text-slate-500 font-medium italic">Searching live web for verified manufacturers...</p>
+                    <p className="text-slate-500 font-medium italic">Searching the web...</p>
                 </div>
             ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -131,7 +131,7 @@ function SupplierCard({ supplier }: { supplier: any }) {
                     alt={supplier.name}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
-                {supplier.verificationStatus === "Verified" && (
+                {(supplier.verificationStatus === "Verified" || supplier.status === "Verified") && (
                     <div className="absolute top-3 right-3 bg-green-500 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 shadow-md">
                         <CheckCircle2 size={12} />
                         Verified
